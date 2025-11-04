@@ -5,20 +5,42 @@ using SharpCompress.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using EndpointType = Front.Services.EndpointType;
+using MongoDB.Driver;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
+using RabbitMQ.Client;
+using System.Text;
+using Newtonsoft.Json;
 
 namespace Front.Controllers
 {
+    public class Job
+    {
+        [BsonId]
+        [BsonRepresentation(BsonType.ObjectId)]
+        public string Id { get; set; }
+        public string YoutubeUrl { get; set; }
+        public string Status { get; set; }
+        public string FilePath { get; set; }
+        public string ConvertedFilePath { get; set; }
+        public string ErrorMessage { get; set; }
+    }
+
     public class HomeController : Controller
     {
         private ILogger<HomeController> _logger;
         MongoService mongoService;
         private string NAME;
         private string oldId = "";
+        private readonly IMongoCollection<Job> _jobsCollection;
 
         public HomeController(ILogger<HomeController> logger)
         {
             _logger = logger;
             mongoService = new();
+            var mongoClient = new MongoClient("mongodb://mongo:27017");
+            var database = mongoClient.GetDatabase("jobs");
+            _jobsCollection = database.GetCollection<Job>("jobs");
         }
 
         public async Task<IActionResult> Index()
@@ -79,18 +101,39 @@ namespace Front.Controllers
         [HttpPost]
         public async Task<IActionResult> DownloadFileById([FromBody] DownloadRequest request)
         {
-            string response = "nope";
-            if (oldId != request.Id)
+            var job = new Job
             {
-                oldId = request.Id;
-                response = await UtilityService.GetResponseDownload(EndpointType.General_Data, request.YtLink, request.Id);
+                YoutubeUrl = request.YtLink,
+                Status = "Queued"
+            };
+            await _jobsCollection.InsertOneAsync(job);
+
+            var factory = new ConnectionFactory() { HostName = "rabbitmq" };
+            using (var connection = factory.CreateConnection())
+            using (var channel = connection.CreateModel())
+            {
+                channel.QueueDeclare(queue: "download_queue", durable: true, exclusive: false, autoDelete: false, arguments: null);
+                var message = JsonConvert.SerializeObject(job);
+                var body = Encoding.UTF8.GetBytes(message);
+                channel.BasicPublish(exchange: "", routingKey: "download_queue", basicProperties: null, body: body);
             }
-            return Json(new { response });
+
+            return Json(new { jobId = job.Id });
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GetJobStatus(string jobId)
+        {
+            var job = await _jobsCollection.Find(j => j.Id == jobId).FirstOrDefaultAsync();
+            if (job == null)
+            {
+                return NotFound();
+            }
+            return Json(job);
         }
 
         public class DownloadRequest
         {
-            public string Id { get; set; }
             public string YtLink { get; set; }
         }
 

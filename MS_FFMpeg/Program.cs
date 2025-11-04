@@ -2,6 +2,10 @@ using MS_FFMpeg.Services;
 using System.Diagnostics;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Add the ConversionWorker as a hosted service
+builder.Services.AddHostedService<ConversionWorker>();
+
 var app = builder.Build();
 app.UseHttpsRedirection();
 

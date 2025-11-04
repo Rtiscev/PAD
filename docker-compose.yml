@@ -14,10 +14,8 @@ services:
       - "59164:8080"
 
   ytdlp:
-    build: 
-      './PAD-Spring_Boot'
-    ports:
-      - "59154:8080"
+    build:
+      './YtDownloader'
 
   mongo:
     image: 
@@ -44,6 +42,15 @@ services:
       ME_CONFIG_MONGODB_ADMINPASSWORD: example
       ME_CONFIG_MONGODB_URL: mongodb://root:example@mongo:27017/
       ME_CONFIG_BASICAUTH: false
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672" # AMQP protocol port
+      - "15672:15672" # Management UI port
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
 
 volumes:
   dbdata:
